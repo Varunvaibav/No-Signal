@@ -1,0 +1,497 @@
+package com.example.musicapp.ui.screens
+
+import android.Manifest
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.musicapp.data.model.Song
+import com.example.musicapp.ui.components.MiniPlayer
+import com.example.musicapp.ui.viewmodel.MusicViewModel
+import com.google.accompanist.permissions.ExperimentalPermissionsApi
+import com.google.accompanist.permissions.isGranted
+import com.google.accompanist.permissions.rememberPermissionState
+
+@OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    viewModel: MusicViewModel = hiltViewModel(),
+    onSongClick: () -> Unit,
+    onDownloadClick: () -> Unit
+) {
+    val songs by viewModel.songs.collectAsState()
+    val permissionState = rememberPermissionState(
+        permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+    )
+
+    LaunchedEffect(permissionState.status) {
+        if (!permissionState.status.isGranted) {
+            permissionState.launchPermissionRequest()
+        } else {
+            viewModel.loadSongs()
+        }
+    }
+
+    val folderLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        uri?.let { viewModel.importMusicFromFolder(it) }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("My Library", fontWeight = FontWeight.Bold) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.primary
+                ),
+                actions = {
+                    var showSortMenu by remember { mutableStateOf(false) }
+                    
+                    IconButton(onClick = { showSortMenu = true }) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Default.Sort,
+                            contentDescription = "Sort",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Title (A-Z)") },
+                            onClick = {
+                                viewModel.setSortOption(com.example.musicapp.data.repository.SortOption.TITLE_ASC)
+                                showSortMenu = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Title (Z-A)") },
+                            onClick = {
+                                viewModel.setSortOption(com.example.musicapp.data.repository.SortOption.TITLE_DESC)
+                                showSortMenu = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Artist (A-Z)") },
+                            onClick = {
+                                viewModel.setSortOption(com.example.musicapp.data.repository.SortOption.ARTIST_ASC)
+                                showSortMenu = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Recently Added") },
+                            onClick = {
+                                viewModel.setSortOption(com.example.musicapp.data.repository.SortOption.DATE_ADDED_DESC)
+                                showSortMenu = false
+                            }
+                        )
+                    }
+                    
+                    IconButton(onClick = { folderLauncher.launch(null) }) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Default.Folder,
+                            contentDescription = "Import Folder",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    
+                    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+                    var playlistName by remember { mutableStateOf("") }
+                    
+                    IconButton(onClick = { showCreatePlaylistDialog = true }) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Default.PlaylistAdd,
+                            contentDescription = "Create Playlist",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    
+                    if (showCreatePlaylistDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showCreatePlaylistDialog = false },
+                            title = { Text("Create Playlist") },
+                            text = {
+                                OutlinedTextField(
+                                    value = playlistName,
+                                    onValueChange = { playlistName = it },
+                                    label = { Text("Playlist Name") },
+                                    singleLine = true
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        if (playlistName.isNotBlank()) {
+                                            viewModel.createPlaylist(playlistName)
+                                            playlistName = ""
+                                            showCreatePlaylistDialog = false
+                                        }
+                                    }
+                                ) {
+                                    Text("Create")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showCreatePlaylistDialog = false }) {
+                                    Text("Cancel")
+                                }
+                            }
+                        )
+                    }
+                    
+                    IconButton(onClick = onDownloadClick) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Default.Add,
+                            contentDescription = "Download Music",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        val currentSong by viewModel.currentSong.collectAsState()
+        val isPlaying by viewModel.isPlaying.collectAsState()
+        
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Main content
+            if (permissionState.status.isGranted) {
+                val searchQuery by viewModel.searchQuery.collectAsState()
+                
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .padding(bottom = if (currentSong != null) 72.dp else 0.dp)
+                        .background(MaterialTheme.colorScheme.background)
+                ) {
+                // Search Bar
+                item {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { viewModel.searchSongs(it) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        placeholder = { Text("Search songs, artists, albums...") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Default.Search,
+                                contentDescription = "Search"
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { viewModel.searchSongs("") }) {
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Default.Clear,
+                                        contentDescription = "Clear"
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                        )
+                    )
+                }
+                
+                // For You Section
+                item {
+                    SectionHeader(title = "For You")
+                    androidx.compose.foundation.lazy.LazyRow(
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        items(songs.shuffled().take(5)) { song ->
+                            HorizontalSongItem(song = song) {
+                                viewModel.playSong(song)
+                                onSongClick()
+                            }
+                        }
+                    }
+                }
+
+                // Recently Played Section (Mocked for now with reversed list)
+                item {
+                    SectionHeader(title = "Recently Played")
+                    androidx.compose.foundation.lazy.LazyRow(
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        items(songs.take(5)) { song ->
+                            HorizontalSongItem(song = song) {
+                                viewModel.playSong(song)
+                                onSongClick()
+                            }
+                        }
+                    }
+                }
+
+                // Playlists Section
+                item {
+                    val playlists by viewModel.playlists.collectAsState(initial = emptyList())
+                    if (playlists.isNotEmpty()) {
+                        SectionHeader(title = "Your Playlists")
+                        androidx.compose.foundation.lazy.LazyRow(
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) {
+                            items(playlists) { playlist ->
+                                PlaylistCard(
+                                    playlist = playlist,
+                                    onClick = { /* TODO: Navigate to playlist detail */ }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // All Songs Section
+                item {
+                    SectionHeader(title = "All Songs")
+                }
+                items(songs) { song ->
+                    SongItem(song = song) {
+                        // Play all songs starting from this one
+                        val index = songs.indexOf(song)
+                        viewModel.playAll(songs, index)
+                        onSongClick()
+                    }
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Permission required to access music.")
+            }
+        }
+        
+        // Mini Player at bottom
+        if (currentSong != null) {
+            MiniPlayer(
+                song = currentSong!!,
+                isPlaying = isPlaying,
+                onPlayPauseClick = { viewModel.togglePlayPause() },
+                onNextClick = { viewModel.skipToNext() },
+                onClick = onSongClick,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+            )
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun SongItem(song: Song, onClick: () -> Unit) {
+    val viewModel: MusicViewModel = hiltViewModel()
+    var showPlaylistMenu by remember { mutableStateOf(false) }
+    val playlists by viewModel.playlists.collectAsState(initial = emptyList())
+    
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { showPlaylistMenu = true }
+            )
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AsyncImage(
+            model = ImageRequest.Builder(LocalContext.current)
+                .data(song.albumArtUri)
+                .crossfade(true)
+                .error(android.R.drawable.ic_menu_gallery)
+                .build(),
+            contentDescription = "Album Art",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(56.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.DarkGray)
+        )
+        
+        Spacer(modifier = Modifier.width(16.dp))
+        
+        Column {
+            Text(
+                text = song.title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = song.artist,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+    
+    // Add to Playlist Menu
+    if (showPlaylistMenu) {
+        AlertDialog(
+            onDismissRequest = { showPlaylistMenu = false },
+            title = { Text("Add to Playlist") },
+            text = {
+                if (playlists.isEmpty()) {
+                    Text("No playlists yet. Create one first!")
+                } else {
+                    Column {
+                        playlists.forEach { playlist ->
+                            TextButton(
+                                onClick = {
+                                    viewModel.addSongToPlaylist(playlist.id, song.id)
+                                    showPlaylistMenu = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(playlist.name, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPlaylistMenu = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun SectionHeader(title: String, modifier: Modifier = Modifier) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    )
+}
+
+@Composable
+fun HorizontalSongItem(song: Song, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(140.dp)
+            .clickable(onClick = onClick)
+            .padding(8.dp)
+    ) {
+        AsyncImage(
+            model = ImageRequest.Builder(LocalContext.current)
+                .data(song.albumArtUri)
+                .crossfade(true)
+                .error(android.R.drawable.ic_menu_gallery)
+                .build(),
+            contentDescription = "Album Art",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(124.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.DarkGray)
+        )
+        
+        Spacer(modifier = Modifier.height(8.dp))
+        
+        Text(
+            text = song.title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = song.artist,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun PlaylistCard(
+    playlist: com.example.musicapp.data.local.Playlist,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .width(160.dp)
+            .padding(8.dp)
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Icon(
+                imageVector = androidx.compose.material.icons.Icons.Default.QueueMusic,
+                contentDescription = null,
+                modifier = Modifier.size(48.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = playlist.name,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+}
